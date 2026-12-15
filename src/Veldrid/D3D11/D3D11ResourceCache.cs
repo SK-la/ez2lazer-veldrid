@@ -201,7 +201,7 @@ namespace Veldrid.D3D11
             var elements = new InputElementDescription[totalCount];
             var si = new SemanticIndices();
 
-            for (int slot = 0; slot < vertexLayouts.Length; slot++)
+            for (uint slot = 0; slot < vertexLayouts.Length; slot++)
             {
                 var elementDescs = vertexLayouts[slot].Elements;
                 uint stepRate = vertexLayouts[slot].InstanceStepRate;
@@ -214,10 +214,10 @@ namespace Veldrid.D3D11
                         getSemanticString(desc.Semantic),
                         SemanticIndices.GetAndIncrement(ref si, desc.Semantic),
                         D3D11Formats.ToDxgiFormat(desc.Format),
-                        desc.Offset != 0 ? (int)desc.Offset : currentOffset,
+                        (uint)(desc.Offset != 0 ? (int)desc.Offset : currentOffset),
                         slot,
                         stepRate == 0 ? InputClassification.PerVertexData : InputClassification.PerInstanceData,
-                        (int)stepRate);
+                        stepRate);
 
                     currentOffset += (int)FormatSizeHelpers.GetSizeInBytes(desc.Format);
                     element += 1;
@@ -250,12 +250,12 @@ namespace Veldrid.D3D11
 
         private struct SemanticIndices
         {
-            private int position;
-            private int texCoord;
-            private int normal;
-            private int color;
+            private uint position;
+            private uint texCoord;
+            private uint normal;
+            private uint color;
 
-            public static int GetAndIncrement(ref SemanticIndices si, VertexElementSemantic type)
+            public static uint GetAndIncrement(ref SemanticIndices si, VertexElementSemantic type)
             {
                 switch (type)
                 {

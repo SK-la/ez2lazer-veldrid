@@ -46,8 +46,8 @@ namespace Veldrid.D3D11
         private readonly List<List<BoundTextureInfo>> boundTextureInfoPool = new List<List<BoundTextureInfo>>(20);
 
         private const int max_ua_vs = 8;
-        private readonly List<(DeviceBuffer, int)> boundComputeUavBuffers = new List<(DeviceBuffer, int)>(max_ua_vs);
-        private readonly List<(DeviceBuffer, int)> boundOmuavBuffers = new List<(DeviceBuffer, int)>(max_ua_vs);
+        private readonly List<(DeviceBuffer, uint)> boundComputeUavBuffers = new List<(DeviceBuffer, uint)>(max_ua_vs);
+        private readonly List<(DeviceBuffer, uint)> boundOmuavBuffers = new List<(DeviceBuffer, uint)>(max_ua_vs);
 
         private readonly List<D3D11Buffer> availableStagingBuffers = new List<D3D11Buffer>();
         private readonly List<D3D11Buffer> submittedStagingBuffers = new List<D3D11Buffer>();
@@ -66,8 +66,8 @@ namespace Veldrid.D3D11
 
         private uint numVertexBindings;
         private ID3D11Buffer[] vertexBindings = new ID3D11Buffer[1];
-        private int[] vertexStrides = new int[1];
-        private int[] vertexOffsets = new int[1];
+        private uint[] vertexStrides = new uint[1];
+        private uint[] vertexOffsets = new uint[1];
 
         // Cached pipeline State
         private DeviceBuffer ib;
@@ -101,8 +101,8 @@ namespace Veldrid.D3D11
         private string name;
         private bool vertexBindingsChanged;
         private readonly ID3D11Buffer[] cbOut = new ID3D11Buffer[1];
-        private readonly int[] firstConstRef = new int[1];
-        private readonly int[] numConstsRef = new int[1];
+        private readonly uint[] firstConstRef = new uint[1];
+        private readonly uint[] numConstsRef = new uint[1];
 
         public D3D11CommandList(D3D11GraphicsDevice gd, ref CommandListDescription description)
             : base(ref description, gd.Features, gd.UniformBufferMinOffsetAlignment, gd.StructuredBufferMinOffsetAlignment)
@@ -178,7 +178,7 @@ namespace Veldrid.D3D11
         {
             preDispatchCommand();
 
-            DeviceContext.Dispatch((int)groupCountX, (int)groupCountY, (int)groupCountZ);
+            DeviceContext.Dispatch(groupCountX, groupCountY, groupCountZ);
         }
 
         public override void SetScissorRect(uint index, uint x, uint y, uint width, uint height)
@@ -231,12 +231,12 @@ namespace Veldrid.D3D11
             preDrawCommand();
 
             var d3d11Buffer = Util.AssertSubtype<DeviceBuffer, D3D11Buffer>(indirectBuffer);
-            int currentOffset = (int)offset;
+            uint currentOffset = offset;
 
             for (uint i = 0; i < drawCount; i++)
             {
                 DeviceContext.DrawInstancedIndirect(d3d11Buffer.Buffer, currentOffset);
-                currentOffset += (int)stride;
+                currentOffset += stride;
             }
         }
 
@@ -245,12 +245,12 @@ namespace Veldrid.D3D11
             preDrawCommand();
 
             var d3d11Buffer = Util.AssertSubtype<DeviceBuffer, D3D11Buffer>(indirectBuffer);
-            int currentOffset = (int)offset;
+            uint currentOffset = offset;
 
             for (uint i = 0; i < drawCount; i++)
             {
                 DeviceContext.DrawIndexedInstancedIndirect(d3d11Buffer.Buffer, currentOffset);
-                currentOffset += (int)stride;
+                currentOffset += stride;
             }
         }
 
@@ -258,7 +258,7 @@ namespace Veldrid.D3D11
         {
             preDispatchCommand();
             var d3d11Buffer = Util.AssertSubtype<DeviceBuffer, D3D11Buffer>(indirectBuffer);
-            DeviceContext.DispatchIndirect(d3d11Buffer.Buffer, (int)offset);
+            DeviceContext.DispatchIndirect(d3d11Buffer.Buffer, offset);
         }
 
         protected override void ResolveTextureCore(Texture source, Texture destination)
@@ -295,7 +295,7 @@ namespace Veldrid.D3D11
 
             var region = new Box((int)sourceOffset, 0, 0, (int)(sourceOffset + sizeInBytes), 1, 1);
 
-            DeviceContext.CopySubresourceRegion(dstD3D11Buffer.Buffer, 0, (int)destinationOffset, 0, 0, srcD3D11Buffer.Buffer, 0, region);
+            DeviceContext.CopySubresourceRegion(dstD3D11Buffer.Buffer, 0, destinationOffset, 0, 0, srcD3D11Buffer.Buffer, 0, region);
         }
 
         protected override void CopyTextureCore(
@@ -333,15 +333,15 @@ namespace Veldrid.D3D11
 
             for (uint i = 0; i < layerCount; i++)
             {
-                int srcSubresource = D3D11Util.ComputeSubresource(srcMipLevel, source.MipLevels, srcBaseArrayLayer + i);
-                int dstSubresource = D3D11Util.ComputeSubresource(dstMipLevel, destination.MipLevels, dstBaseArrayLayer + i);
+                uint srcSubresource = D3D11Util.ComputeSubresource(srcMipLevel, source.MipLevels, srcBaseArrayLayer + i);
+                uint dstSubresource = D3D11Util.ComputeSubresource(dstMipLevel, destination.MipLevels, dstBaseArrayLayer + i);
 
                 DeviceContext.CopySubresourceRegion(
                     dstD3D11Texture.DeviceTexture,
                     dstSubresource,
-                    (int)dstX,
-                    (int)dstY,
-                    (int)dstZ,
+                    dstX,
+                    dstY,
+                    dstZ,
                     srcD3D11Texture.DeviceTexture,
                     srcSubresource,
                     region);
@@ -451,14 +451,14 @@ namespace Veldrid.D3D11
                     case ResourceKind.UniformBuffer:
                     {
                         var range = getBufferRange(resource, bufferOffset);
-                        bindUniformBuffer(range, cbBase + rbi.Slot, rbi.Stages);
+                        bindUniformBuffer(range, (uint)(cbBase + rbi.Slot), rbi.Stages);
                         break;
                     }
 
                     case ResourceKind.StructuredBufferReadOnly:
                     {
                         var range = getBufferRange(resource, bufferOffset);
-                        bindStorageBufferView(range, textureBase + rbi.Slot, rbi.Stages);
+                        bindStorageBufferView(range, (uint)(textureBase + rbi.Slot), rbi.Stages);
                         break;
                     }
 
@@ -466,7 +466,7 @@ namespace Veldrid.D3D11
                     {
                         var range = getBufferRange(resource, bufferOffset);
                         var uav = range.Buffer.GetUnorderedAccessView(range.Offset, range.Size);
-                        bindUnorderedAccessView(null, range.Buffer, uav, uaBase + rbi.Slot, rbi.Stages, slot);
+                        bindUnorderedAccessView(null, range.Buffer, uav, (uint)(uaBase + rbi.Slot), rbi.Stages, slot);
                         break;
                     }
 
@@ -474,19 +474,19 @@ namespace Veldrid.D3D11
                         var texView = Util.GetTextureView(gd, resource);
                         var d3d11TexView = Util.AssertSubtype<TextureView, D3D11TextureView>(texView);
                         unbindUavTexture(d3d11TexView.Target);
-                        bindTextureView(d3d11TexView, textureBase + rbi.Slot, rbi.Stages, slot);
+                        bindTextureView(d3d11TexView, (uint)(textureBase + rbi.Slot), rbi.Stages, slot);
                         break;
 
                     case ResourceKind.TextureReadWrite:
                         var rwTexView = Util.GetTextureView(gd, resource);
                         var d3d11RwTexView = Util.AssertSubtype<TextureView, D3D11TextureView>(rwTexView);
                         unbindSrvTexture(d3d11RwTexView.Target);
-                        bindUnorderedAccessView(d3d11RwTexView.Target, null, d3d11RwTexView.UnorderedAccessView, uaBase + rbi.Slot, rbi.Stages, slot);
+                        bindUnorderedAccessView(d3d11RwTexView.Target, null, d3d11RwTexView.UnorderedAccessView, (uint)(uaBase + rbi.Slot), rbi.Stages, slot);
                         break;
 
                     case ResourceKind.Sampler:
                         var sampler = Util.AssertSubtype<IBindableResource, D3D11Sampler>(resource);
-                        bindSampler(sampler, samplerBase + rbi.Slot, rbi.Stages);
+                        bindSampler(sampler, (uint)(samplerBase + rbi.Slot), rbi.Stages);
                         break;
 
                     default: throw Illegal.Value<ResourceKind>();
@@ -675,7 +675,7 @@ namespace Veldrid.D3D11
             if (vertexBindingsChanged)
             {
                 DeviceContext.IASetVertexBuffers(
-                    0, (int)numVertexBindings,
+                    0, numVertexBindings,
                     vertexBindings,
                     vertexStrides,
                     vertexOffsets);
@@ -684,7 +684,7 @@ namespace Veldrid.D3D11
             }
         }
 
-        private void bindTextureView(D3D11TextureView texView, int slot, ShaderStages stages, uint resourceSet)
+        private void bindTextureView(D3D11TextureView texView, uint slot, ShaderStages stages, uint resourceSet)
         {
             var srv = texView?.ShaderResourceView;
 
@@ -757,7 +757,7 @@ namespace Veldrid.D3D11
             return new List<BoundTextureInfo>();
         }
 
-        private void bindStorageBufferView(D3D11BufferRange range, int slot, ShaderStages stages)
+        private void bindStorageBufferView(D3D11BufferRange range, uint slot, ShaderStages stages)
         {
             bool compute = (stages & ShaderStages.Compute) != 0;
             unbindUavBuffer(range.Buffer);
@@ -777,7 +777,7 @@ namespace Veldrid.D3D11
             if (compute) DeviceContext.CSSetShaderResource(slot, srv);
         }
 
-        private void bindUniformBuffer(D3D11BufferRange range, int slot, ShaderStages stages)
+        private void bindUniformBuffer(D3D11BufferRange range, uint slot, ShaderStages stages)
         {
             if ((stages & ShaderStages.Vertex) == ShaderStages.Vertex)
             {
@@ -887,16 +887,16 @@ namespace Veldrid.D3D11
         private void packRangeParams(D3D11BufferRange range)
         {
             cbOut[0] = range.Buffer.Buffer;
-            firstConstRef[0] = (int)range.Offset / 16;
+            firstConstRef[0] = range.Offset / 16;
             uint roundedSize = range.Size < 256 ? 256u : range.Size;
-            numConstsRef[0] = (int)roundedSize / 16;
+            numConstsRef[0] = roundedSize / 16;
         }
 
         private void bindUnorderedAccessView(
             Texture texture,
             DeviceBuffer buffer,
             ID3D11UnorderedAccessView uav,
-            int slot,
+            uint slot,
             ShaderStages stages,
             uint resourceSet)
         {
@@ -917,7 +917,7 @@ namespace Veldrid.D3D11
 
             int baseSlot = 0;
             if (!compute && fragmentBoundSamplers != null) baseSlot = Framebuffer.ColorTargets.Count;
-            int actualSlot = baseSlot + slot;
+            uint actualSlot = (uint)(baseSlot + slot);
 
             if (buffer != null) trackBoundUavBuffer(buffer, actualSlot, compute);
 
@@ -927,7 +927,7 @@ namespace Veldrid.D3D11
                 DeviceContext.OMSetUnorderedAccessView(actualSlot, uav!);
         }
 
-        private void trackBoundUavBuffer(DeviceBuffer buffer, int slot, bool compute)
+        private void trackBoundUavBuffer(DeviceBuffer buffer, uint slot, bool compute)
         {
             var list = compute ? boundComputeUavBuffers : boundOmuavBuffers;
             list.Add((buffer, slot));
@@ -947,7 +947,7 @@ namespace Veldrid.D3D11
             {
                 if (list[i].Item1 == buffer)
                 {
-                    int slot = list[i].Item2;
+                    uint slot = list[i].Item2;
                     if (compute)
                         DeviceContext.CSUnsetUnorderedAccessView(slot);
                     else
@@ -959,7 +959,7 @@ namespace Veldrid.D3D11
             }
         }
 
-        private void bindSampler(D3D11Sampler sampler, int slot, ShaderStages stages)
+        private void bindSampler(D3D11Sampler sampler, uint slot, ShaderStages stages)
         {
             if ((stages & ShaderStages.Vertex) == ShaderStages.Vertex)
             {
@@ -1008,7 +1008,7 @@ namespace Veldrid.D3D11
 
         private unsafe void UpdateSubresource_Workaround(
             ID3D11Resource resource,
-            int subresource,
+            uint subresource,
             Box? region,
             IntPtr data)
         {
@@ -1049,7 +1049,7 @@ namespace Veldrid.D3D11
                 ibOffset = offset;
                 var d3d11Buffer = Util.AssertSubtype<DeviceBuffer, D3D11Buffer>(buffer);
                 unbindUavBuffer(buffer);
-                DeviceContext.IASetIndexBuffer(d3d11Buffer.Buffer, D3D11Formats.ToDxgiFormat(format), (int)offset);
+                DeviceContext.IASetIndexBuffer(d3d11Buffer.Buffer, D3D11Formats.ToDxgiFormat(format), offset);
             }
         }
 
@@ -1073,7 +1073,7 @@ namespace Veldrid.D3D11
                 {
                     depthStencilState = d3dPipeline.DepthStencilState;
                     stencilReference = d3dPipeline.StencilReference;
-                    DeviceContext.OMSetDepthStencilState(depthStencilState, (int)stencilReference);
+                    DeviceContext.OMSetDepthStencilState(depthStencilState, stencilReference);
                 }
 
                 if (rasterizerState != d3dPipeline.RasterizerState)
@@ -1165,7 +1165,7 @@ namespace Veldrid.D3D11
                 vertexBindingsChanged = true;
                 unbindUavBuffer(buffer);
                 vertexBindings[index] = d3d11Buffer.Buffer;
-                vertexOffsets[index] = (int)offset;
+                vertexOffsets[index] = offset;
                 numVertexBindings = Math.Max(index + 1, numVertexBindings);
             }
         }
@@ -1175,9 +1175,9 @@ namespace Veldrid.D3D11
             preDrawCommand();
 
             if (instanceCount == 1 && instanceStart == 0)
-                DeviceContext.Draw((int)vertexCount, (int)vertexStart);
+                DeviceContext.Draw(vertexCount, vertexStart);
             else
-                DeviceContext.DrawInstanced((int)vertexCount, (int)instanceCount, (int)vertexStart, (int)instanceStart);
+                DeviceContext.DrawInstanced(vertexCount, instanceCount, vertexStart, instanceStart);
         }
 
         private protected override void DrawIndexedCore(uint indexCount, uint instanceCount, uint indexStart, int vertexOffset, uint instanceStart)
@@ -1186,9 +1186,9 @@ namespace Veldrid.D3D11
 
             Debug.Assert(ib != null);
             if (instanceCount == 1 && instanceStart == 0)
-                DeviceContext.DrawIndexed((int)indexCount, (int)indexStart, vertexOffset);
+                DeviceContext.DrawIndexed(indexCount, indexStart, vertexOffset);
             else
-                DeviceContext.DrawIndexedInstanced((int)indexCount, (int)instanceCount, (int)indexStart, vertexOffset, (int)instanceStart);
+                DeviceContext.DrawIndexedInstanced(indexCount, instanceCount, indexStart, vertexOffset, instanceStart);
         }
 
         private protected override void ClearColorTargetCore(uint index, RgbaFloat clearColor)
@@ -1271,7 +1271,7 @@ namespace Veldrid.D3D11
 
         private struct BoundTextureInfo
         {
-            public int Slot;
+            public uint Slot;
             public ShaderStages Stages;
             public uint ResourceSet;
         }

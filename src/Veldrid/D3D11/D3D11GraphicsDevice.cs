@@ -45,7 +45,7 @@ namespace Veldrid.D3D11
 
         public bool SupportsCommandLists => supportsCommandLists;
 
-        public int DeviceId { get; }
+        public uint DeviceId { get; }
 
         public override Swapchain MainSwapchain => mainSwapchain;
 
@@ -138,7 +138,7 @@ namespace Veldrid.D3D11
 
                 var desc = dxgiAdapter.Description;
                 DeviceName = desc.Description;
-                VendorName = "id:" + ((uint)desc.VendorId).ToString("x8");
+                VendorName = "id:" + desc.VendorId.ToString("x8");
                 DeviceId = desc.DeviceId;
             }
 
@@ -321,21 +321,21 @@ namespace Veldrid.D3D11
                             Util.GetMipLevelAndArrayLayer(texture, subresource, out uint mipLevel, out uint arrayLayer);
                             immediateContext.Map(
                                 texture.DeviceTexture,
-                                (int)mipLevel,
-                                (int)arrayLayer,
+                                mipLevel,
+                                arrayLayer,
                                 D3D11Formats.VdToD3D11MapMode(false, mode),
                                 MapFlags.None,
-                                out int _,
+                                out uint _,
                                 out MappedSubresource msr);
 
                             info.MappedResource = new MappedResource(
                                 resource,
                                 mode,
                                 msr.DataPointer,
-                                texture.Height * (uint)msr.RowPitch,
+                                texture.Height * msr.RowPitch,
                                 subresource,
-                                (uint)msr.RowPitch,
-                                (uint)msr.DepthPitch);
+                                msr.RowPitch,
+                                msr.DepthPitch);
                             info.RefCount = 1;
                             info.Mode = mode;
                             mappedResources.Add(key, info);
@@ -367,7 +367,7 @@ namespace Veldrid.D3D11
                         else
                         {
                             var texture = Util.AssertSubtype<IMappableResource, D3D11Texture>(resource);
-                            immediateContext.Unmap(texture.DeviceTexture, (int)subresource);
+                            immediateContext.Unmap(texture.DeviceTexture, subresource);
                         }
 
                         bool result = mappedResources.Remove(key);
@@ -429,7 +429,7 @@ namespace Veldrid.D3D11
             return d3D11DeviceOptions;
         }
 
-        private bool checkFormatMultisample(Format format, int sampleCount)
+        private bool checkFormatMultisample(Format format, uint sampleCount)
         {
             return device.CheckMultisampleQualityLevels(format, sampleCount) != 0;
         }
@@ -601,7 +601,7 @@ namespace Veldrid.D3D11
                 lock (immediateContextLock)
                 {
                     immediateContext.CopySubresourceRegion(
-                        d3dBuffer.Buffer, 0, (int)bufferOffsetInBytes, 0, 0,
+                        d3dBuffer.Buffer, 0, bufferOffsetInBytes, 0, 0,
                         staging.Buffer, 0,
                         sourceRegion);
                 }
@@ -648,7 +648,7 @@ namespace Veldrid.D3D11
             }
             else
             {
-                int subresource = D3D11Util.ComputeSubresource(mipLevel, texture.MipLevels, arrayLayer);
+                uint subresource = D3D11Util.ComputeSubresource(mipLevel, texture.MipLevels, arrayLayer);
                 var resourceRegion = new Box(
                     (int)x,
                     right: (int)(x + width),
@@ -667,8 +667,8 @@ namespace Veldrid.D3D11
                         subresource,
                         resourceRegion,
                         source,
-                        (int)srcRowPitch,
-                        (int)srcDepthPitch);
+                        srcRowPitch,
+                        srcDepthPitch);
                 }
             }
         }

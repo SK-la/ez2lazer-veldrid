@@ -30,7 +30,7 @@ namespace Veldrid
         /// <summary>
         ///     Gets the PCI ID of the hardware device.
         /// </summary>
-        public int DeviceId => gd.DeviceId;
+        public uint DeviceId => gd.DeviceId;
 
         private readonly D3D11GraphicsDevice gd;
 
