@@ -273,7 +273,9 @@ namespace Veldrid.Vk
             swapchainCi.imageExtent = new VkExtent2D { width = clampedWidth, height = clampedHeight };
             swapchainCi.minImageCount = imageCount;
             swapchainCi.imageArrayLayers = 1;
-            swapchainCi.imageUsage = VkImageUsageFlags.ColorAttachment | VkImageUsageFlags.TransferDst;
+            swapchainCi.imageUsage = VkImageUsageFlags.ColorAttachment
+                                     | VkImageUsageFlags.TransferSrc
+                                     | VkImageUsageFlags.TransferDst;
 
             var queueFamilyIndices = new FixedArray2<uint>(gd.GraphicsQueueIndex, gd.PresentQueueIndex);
 
