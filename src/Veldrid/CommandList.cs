@@ -946,6 +946,12 @@ namespace Veldrid
 
             if (layerCount == 0) throw new VeldridException($"{nameof(layerCount)} must be greater than 0.");
 
+            if (((source.Usage | destination.Usage) & TextureUsage.Staging) != 0
+                && (source.SampleCount != TextureSampleCount.Count1 || destination.SampleCount != TextureSampleCount.Count1))
+            {
+                throw new VeldridException("Texture copies involving staging resources require single-sample textures.");
+            }
+
             Util.GetMipDimensions(source, srcMipLevel, out uint srcWidth, out uint srcHeight, out uint srcDepth);
             uint srcBlockSize = FormatHelpers.IsCompressedFormat(source.Format) ? 4u : 1u;
             uint roundedSrcWidth = (srcWidth + srcBlockSize - 1) / srcBlockSize * srcBlockSize;

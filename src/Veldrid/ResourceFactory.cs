@@ -153,6 +153,8 @@ namespace Veldrid
         /// <returns>A new <see cref="Texture" />.</returns>
         public Texture CreateTexture(ref TextureDescription description)
         {
+            validateStagingSampleCount(description);
+
 #if VALIDATE_USAGE
             if (description.Width == 0 || description.Height == 0 || description.Depth == 0) throw new VeldridException("Width, Height, and Depth must be non-zero.");
 
@@ -200,6 +202,7 @@ namespace Veldrid
         /// </remarks>
         public Texture CreateTexture(ulong nativeTexture, TextureDescription description)
         {
+            validateStagingSampleCount(description);
             return CreateTextureCore(nativeTexture, ref description);
         }
 
@@ -222,6 +225,7 @@ namespace Veldrid
         /// </remarks>
         public Texture CreateTexture(ulong nativeTexture, ref TextureDescription description)
         {
+            validateStagingSampleCount(description);
             return CreateTextureCore(nativeTexture, ref description);
         }
 
@@ -527,5 +531,16 @@ namespace Veldrid
         /// <param name="description"></param>
         /// <returns></returns>
         protected abstract Shader CreateShaderCore(ref ShaderDescription description);
+
+        private static void validateStagingSampleCount(TextureDescription description)
+        {
+#if VALIDATE_USAGE
+            if ((description.Usage & TextureUsage.Staging) != 0 && description.SampleCount != TextureSampleCount.Count1)
+            {
+                throw new VeldridException(
+                    $"Textures with {nameof(TextureUsage.Staging)} usage must use {nameof(TextureSampleCount)}.{nameof(TextureSampleCount.Count1)}.");
+            }
+#endif
+        }
     }
 }
