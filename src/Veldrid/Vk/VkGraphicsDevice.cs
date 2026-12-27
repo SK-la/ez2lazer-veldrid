@@ -47,6 +47,8 @@ namespace Veldrid.Vk
         public VkQueue GraphicsQueue => graphicsQueue;
         public uint GraphicsQueueIndex { get; private set; }
 
+        internal object QueueLock => graphicsQueueLock;
+
         public uint PresentQueueIndex { get; private set; }
 
         public string DriverName { get; private set; }
@@ -918,16 +920,19 @@ namespace Veldrid.Vk
         {
             getQueueFamilyIndices(surface);
 
-            var familyIndices = new HashSet<uint> { GraphicsQueueIndex, PresentQueueIndex };
+            var familyIndices = new HashSet<uint> { GraphicsQueueIndex };
+
+            if (surface != VkSurfaceKHR.Null)
+                familyIndices.Add(PresentQueueIndex);
             var queueCreateInfos = stackalloc VkDeviceQueueCreateInfo[familyIndices.Count];
             uint queueCreateInfosCount = (uint)familyIndices.Count;
 
             int i = 0;
 
-            foreach (uint _ in familyIndices)
+            foreach (uint familyIndex in familyIndices)
             {
                 var queueCreateInfo = VkDeviceQueueCreateInfo.New();
-                queueCreateInfo.queueFamilyIndex = GraphicsQueueIndex;
+                queueCreateInfo.queueFamilyIndex = familyIndex;
                 queueCreateInfo.queueCount = 1;
                 float priority = 1f;
                 queueCreateInfo.pQueuePriorities = &priority;
@@ -1241,10 +1246,19 @@ namespace Veldrid.Vk
             uint imageIndex = vkSc.ImageIndex;
             presentInfo.pImageIndices = &imageIndex;
 
-            object presentLock = vkSc.PresentQueueIndex == GraphicsQueueIndex ? graphicsQueueLock : vkSc;
-
-            lock (presentLock)
+            lock (graphicsQueueLock)
             {
+                checkSubmittedFences();
+
+                var presentSemaphore = vkSc.GetPresentWaitSemaphore(imageIndex);
+                var signalInfo = VkSubmitInfo.New();
+                signalInfo.signalSemaphoreCount = 1;
+                signalInfo.pSignalSemaphores = &presentSemaphore;
+                var submitResult = vkQueueSubmit(graphicsQueue, 1, ref signalInfo, Vulkan.VkFence.Null);
+                CheckResult(submitResult);
+
+                presentInfo.waitSemaphoreCount = 1;
+                presentInfo.pWaitSemaphores = &presentSemaphore;
                 vkQueuePresentKHR(vkSc.PresentQueue, ref presentInfo);
 
                 if (vkSc.AcquireNextImage(device, VkSemaphore.Null, vkSc.ImageAvailableFence))

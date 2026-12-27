@@ -62,6 +62,7 @@ namespace Veldrid.Vk
         private readonly VkQueue presentQueue;
         private readonly bool colorSrgb;
         private VkSwapchainKHR deviceSwapchain;
+        private VkSemaphore[] presentWaitSemaphores = Array.Empty<VkSemaphore>();
         private Vulkan.VkFence imageAvailableFence;
         private bool syncToVBlank;
         private bool? newSyncToVBlank;
@@ -92,18 +93,21 @@ namespace Veldrid.Vk
 
             framebuffer = new VkSwapchainFramebuffer(gd, this, Surface, description.Width, description.Height, description.DepthFormat);
 
-            createSwapchain(description.Width, description.Height);
+            lock (gd.QueueLock)
+            {
+                createSwapchain(description.Width, description.Height);
 
-            var fenceCi = VkFenceCreateInfo.New();
-            fenceCi.flags = VkFenceCreateFlags.None;
-            vkCreateFence(this.gd.Device, ref fenceCi, null, out imageAvailableFence);
+                var fenceCi = VkFenceCreateInfo.New();
+                fenceCi.flags = VkFenceCreateFlags.None;
+                vkCreateFence(this.gd.Device, ref fenceCi, null, out imageAvailableFence);
 
-            bool imageAcquired = AcquireNextImage(this.gd.Device, VkSemaphore.Null, imageAvailableFence);
-            vkWaitForFences(this.gd.Device, 1, ref imageAvailableFence, true, ulong.MaxValue);
-            vkResetFences(this.gd.Device, 1, ref imageAvailableFence);
+                bool imageAcquired = AcquireNextImage(this.gd.Device, VkSemaphore.Null, imageAvailableFence);
+                vkWaitForFences(this.gd.Device, 1, ref imageAvailableFence, true, ulong.MaxValue);
+                vkResetFences(this.gd.Device, 1, ref imageAvailableFence);
 
-            if (imageAcquired)
-                framebuffer.InitializeCurrentImageIfNeeded();
+                if (imageAcquired)
+                    framebuffer.InitializeCurrentImageIfNeeded();
+            }
 
             RefCount = new ResourceRefCount(disposeCore);
         }
@@ -124,33 +128,38 @@ namespace Veldrid.Vk
 
         public bool AcquireNextImage(VkDevice device, VkSemaphore semaphore, Vulkan.VkFence fence)
         {
-            if (newSyncToVBlank != null)
+            lock (gd.QueueLock)
             {
-                syncToVBlank = newSyncToVBlank.Value;
-                newSyncToVBlank = null;
-                recreateAndReacquire(framebuffer.Width, framebuffer.Height);
-                return false;
+                if (newSyncToVBlank != null)
+                {
+                    syncToVBlank = newSyncToVBlank.Value;
+                    newSyncToVBlank = null;
+                    recreateAndReacquire(framebuffer.Width, framebuffer.Height);
+                    return false;
+                }
+
+                var result = vkAcquireNextImageKHR(
+                    device,
+                    deviceSwapchain,
+                    ulong.MaxValue,
+                    semaphore,
+                    fence,
+                    ref currentImageIndex);
+                framebuffer.SetImageIndex(currentImageIndex);
+
+                if (result == VkResult.ErrorOutOfDateKHR || result == VkResult.SuboptimalKHR)
+                {
+                    createSwapchain(framebuffer.Width, framebuffer.Height);
+                    return false;
+                }
+
+                if (result != VkResult.Success) throw new VeldridException("Could not acquire next image from the Vulkan swapchain.");
+
+                return true;
             }
-
-            var result = vkAcquireNextImageKHR(
-                device,
-                deviceSwapchain,
-                ulong.MaxValue,
-                semaphore,
-                fence,
-                ref currentImageIndex);
-            framebuffer.SetImageIndex(currentImageIndex);
-
-            if (result == VkResult.ErrorOutOfDateKHR || result == VkResult.SuboptimalKHR)
-            {
-                createSwapchain(framebuffer.Width, framebuffer.Height);
-                return false;
-            }
-
-            if (result != VkResult.Success) throw new VeldridException("Could not acquire next image from the Vulkan swapchain.");
-
-            return true;
         }
+
+        internal VkSemaphore GetPresentWaitSemaphore(uint imageIndex) => presentWaitSemaphores[(int)imageIndex];
 
         internal void InitializeCurrentImageIfNeeded()
         {
@@ -159,13 +168,16 @@ namespace Veldrid.Vk
 
         private void recreateAndReacquire(uint width, uint height)
         {
-            if (createSwapchain(width, height))
+            lock (gd.QueueLock)
             {
-                if (AcquireNextImage(gd.Device, VkSemaphore.Null, imageAvailableFence))
+                if (createSwapchain(width, height))
                 {
-                    vkWaitForFences(gd.Device, 1, ref imageAvailableFence, true, ulong.MaxValue);
-                    vkResetFences(gd.Device, 1, ref imageAvailableFence);
-                    framebuffer.InitializeCurrentImageIfNeeded();
+                    if (AcquireNextImage(gd.Device, VkSemaphore.Null, imageAvailableFence))
+                    {
+                        vkWaitForFences(gd.Device, 1, ref imageAvailableFence, true, ulong.MaxValue);
+                        vkResetFences(gd.Device, 1, ref imageAvailableFence);
+                        framebuffer.InitializeCurrentImageIfNeeded();
+                    }
                 }
             }
         }
@@ -180,7 +192,17 @@ namespace Veldrid.Vk
                                                               && surfaceCapabilities.maxImageExtent.width == 0 && surfaceCapabilities.maxImageExtent.height == 0)
                 return false;
 
-            if (deviceSwapchain != VkSwapchainKHR.Null) gd.WaitForIdle();
+            if (deviceSwapchain != VkSwapchainKHR.Null)
+            {
+                // Core Vulkan has no presentation completion fence, so retirement follows the queue-idle fallback.
+                gd.WaitForIdle();
+
+                if (presentQueueIndex != gd.GraphicsQueueIndex)
+                {
+                    result = vkQueueWaitIdle(presentQueue);
+                    CheckResult(result);
+                }
+            }
 
             currentImageIndex = 0;
             uint surfaceFormatCount = 0;
@@ -272,6 +294,7 @@ namespace Veldrid.Vk
             swapchainCi.clipped = true;
 
             var oldSwapchain = deviceSwapchain;
+            var oldPresentWaitSemaphores = presentWaitSemaphores;
             swapchainCi.oldSwapchain = oldSwapchain;
 
             result = vkCreateSwapchainKHR(gd.Device, ref swapchainCi, null, out deviceSwapchain);
@@ -279,7 +302,37 @@ namespace Veldrid.Vk
             if (oldSwapchain != VkSwapchainKHR.Null) vkDestroySwapchainKHR(gd.Device, oldSwapchain, null);
 
             framebuffer.SetNewSwapchain(deviceSwapchain, width, height, surfaceFormat, swapchainCi.imageExtent);
+            presentWaitSemaphores = createPresentWaitSemaphores(framebuffer.ImageCount);
+            destroyPresentWaitSemaphores(oldPresentWaitSemaphores);
             return true;
+        }
+
+        private VkSemaphore[] createPresentWaitSemaphores(uint imageCount)
+        {
+            var semaphores = new VkSemaphore[(int)imageCount];
+            var semaphoreCi = VkSemaphoreCreateInfo.New();
+
+            for (int i = 0; i < semaphores.Length; i++)
+            {
+                var result = vkCreateSemaphore(gd.Device, ref semaphoreCi, null, out semaphores[i]);
+
+                if (result == VkResult.Success)
+                    continue;
+
+                destroyPresentWaitSemaphores(semaphores, i);
+                CheckResult(result);
+            }
+
+            return semaphores;
+        }
+
+        private void destroyPresentWaitSemaphores(VkSemaphore[] semaphores, int count = -1)
+        {
+            if (count < 0)
+                count = semaphores.Length;
+
+            for (int i = 0; i < count; i++)
+                vkDestroySemaphore(gd.Device, semaphores[i], null);
         }
 
         private bool getPresentQueueIndex(out uint queueFamilyIndex)
@@ -316,12 +369,24 @@ namespace Veldrid.Vk
 
         private void disposeCore()
         {
-            vkDestroyFence(gd.Device, imageAvailableFence, null);
-            framebuffer.Dispose();
-            vkDestroySwapchainKHR(gd.Device, deviceSwapchain, null);
-            vkDestroySurfaceKHR(gd.Instance, Surface, null);
+            lock (gd.QueueLock)
+            {
+                gd.WaitForIdle();
 
-            disposed = true;
+                if (presentQueueIndex != gd.GraphicsQueueIndex)
+                {
+                    var result = vkQueueWaitIdle(presentQueue);
+                    CheckResult(result);
+                }
+
+                destroyPresentWaitSemaphores(presentWaitSemaphores);
+                vkDestroyFence(gd.Device, imageAvailableFence, null);
+                framebuffer.Dispose();
+                vkDestroySwapchainKHR(gd.Device, deviceSwapchain, null);
+                vkDestroySurfaceKHR(gd.Instance, Surface, null);
+
+                disposed = true;
+            }
         }
     }
 }

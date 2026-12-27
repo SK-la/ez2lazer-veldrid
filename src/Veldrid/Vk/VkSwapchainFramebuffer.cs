@@ -26,6 +26,8 @@ namespace Veldrid.Vk
 
         public uint ImageIndex { get; private set; }
 
+        public uint ImageCount { get; private set; }
+
         public override OutputDescription OutputDescription => outputDescription;
 
         public override uint AttachmentCount { get; }
@@ -122,9 +124,11 @@ namespace Veldrid.Vk
             uint scImageCount = 0;
             var result = vkGetSwapchainImagesKHR(gd.Device, deviceSwapchain, ref scImageCount, null);
             CheckResult(result);
-            if (scImages.Length < scImageCount) scImages = new VkImage[(int)scImageCount];
+            if (scImages.Length != scImageCount) scImages = new VkImage[(int)scImageCount];
             result = vkGetSwapchainImagesKHR(gd.Device, deviceSwapchain, ref scImageCount, out scImages[0]);
             CheckResult(result);
+
+            ImageCount = scImageCount;
 
             scImageFormat = surfaceFormat.format;
             scExtent = swapchainExtent;
