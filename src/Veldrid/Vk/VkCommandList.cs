@@ -1169,6 +1169,14 @@ namespace Veldrid.Vk
             if (!destroyed)
             {
                 destroyed = true;
+
+                if (currentStagingInfo != null)
+                {
+                    StagingResourceInfo unsubmittedInfo = currentStagingInfo;
+                    currentStagingInfo = null;
+                    recycleStagingInfo(unsubmittedInfo);
+                }
+
                 vkDestroyCommandPool(gd.Device, pool, null);
 
                 Debug.Assert(submittedStagingInfos.Count == 0);
