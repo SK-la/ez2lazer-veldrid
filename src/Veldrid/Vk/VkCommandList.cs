@@ -93,37 +93,51 @@ namespace Veldrid.Vk
         public void CommandBufferSubmitted(VkCommandBuffer cb)
         {
             RefCount.Increment();
-            foreach (var rrc in currentStagingInfo.Resources) rrc.Increment();
 
-            submittedStagingInfos.Add(cb, currentStagingInfo);
-            currentStagingInfo = null;
+            lock (stagingLock)
+            {
+                foreach (var rrc in currentStagingInfo.Resources) rrc.Increment();
+
+                submittedStagingInfos.Add(cb, currentStagingInfo);
+                currentStagingInfo = null;
+            }
         }
 
         public void CommandBufferCompleted(VkCommandBuffer completedCb)
         {
+            StagingResourceInfo completedInfo = null;
+
             lock (commandBufferListLock)
             {
+                bool wasSubmitted = false;
+
                 for (int i = 0; i < submittedCommandBuffers.Count; i++)
                 {
                     var submittedCb = submittedCommandBuffers[i];
 
                     if (submittedCb == completedCb)
                     {
-                        availableCommandBuffers.Enqueue(completedCb);
+                        wasSubmitted = true;
                         submittedCommandBuffers.RemoveAt(i);
                         i -= 1;
                     }
                 }
+
+                lock (stagingLock)
+                {
+                    if (submittedStagingInfos.TryGetValue(completedCb, out var info))
+                    {
+                        completedInfo = info;
+                        submittedStagingInfos.Remove(completedCb);
+                    }
+                }
+
+                if (wasSubmitted)
+                    availableCommandBuffers.Enqueue(completedCb);
             }
 
-            lock (stagingLock)
-            {
-                if (submittedStagingInfos.TryGetValue(completedCb, out var info))
-                {
-                    recycleStagingInfo(info);
-                    submittedStagingInfos.Remove(completedCb);
-                }
-            }
+            if (completedInfo != null)
+                recycleStagingInfo(completedInfo);
 
             RefCount.Decrement();
         }
@@ -184,7 +198,10 @@ namespace Veldrid.Vk
             }
 
             vkEndCommandBuffer(CommandBuffer);
-            submittedCommandBuffers.Add(CommandBuffer);
+            lock (commandBufferListLock)
+            {
+                submittedCommandBuffers.Add(CommandBuffer);
+            }
         }
 
         public override void SetScissorRect(uint index, uint x, uint y, uint width, uint height)
