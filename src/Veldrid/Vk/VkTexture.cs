@@ -243,7 +243,6 @@ namespace Veldrid.Vk
             imageLayouts = new[] { VkImageLayout.Undefined };
             IsSwapchainTexture = true;
 
-            clearIfRenderTarget();
             RefCount = new ResourceRefCount(DisposeCore);
         }
 

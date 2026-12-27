@@ -100,6 +100,14 @@ namespace Veldrid.Vk
             ImageIndex = index;
         }
 
+        internal void InitializeCurrentImageIfNeeded()
+        {
+            var colorTexture = (VkTexture)scColorTextures[(int)ImageIndex][0].Target;
+
+            if (colorTexture.GetImageLayout(0, 0) == VkImageLayout.Undefined)
+                gd.ClearColorTexture(colorTexture, new VkClearColorValue(0, 0, 0, 0));
+        }
+
         internal void SetNewSwapchain(
             VkSwapchainKHR deviceSwapchain,
             uint width,

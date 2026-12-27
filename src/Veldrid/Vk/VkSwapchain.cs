@@ -98,9 +98,12 @@ namespace Veldrid.Vk
             fenceCi.flags = VkFenceCreateFlags.None;
             vkCreateFence(this.gd.Device, ref fenceCi, null, out imageAvailableFence);
 
-            AcquireNextImage(this.gd.Device, VkSemaphore.Null, imageAvailableFence);
+            bool imageAcquired = AcquireNextImage(this.gd.Device, VkSemaphore.Null, imageAvailableFence);
             vkWaitForFences(this.gd.Device, 1, ref imageAvailableFence, true, ulong.MaxValue);
             vkResetFences(this.gd.Device, 1, ref imageAvailableFence);
+
+            if (imageAcquired)
+                framebuffer.InitializeCurrentImageIfNeeded();
 
             RefCount = new ResourceRefCount(disposeCore);
         }
@@ -149,6 +152,11 @@ namespace Veldrid.Vk
             return true;
         }
 
+        internal void InitializeCurrentImageIfNeeded()
+        {
+            framebuffer.InitializeCurrentImageIfNeeded();
+        }
+
         private void recreateAndReacquire(uint width, uint height)
         {
             if (createSwapchain(width, height))
@@ -157,6 +165,7 @@ namespace Veldrid.Vk
                 {
                     vkWaitForFences(gd.Device, 1, ref imageAvailableFence, true, ulong.MaxValue);
                     vkResetFences(gd.Device, 1, ref imageAvailableFence);
+                    framebuffer.InitializeCurrentImageIfNeeded();
                 }
             }
         }

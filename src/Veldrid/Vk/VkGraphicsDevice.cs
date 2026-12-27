@@ -1252,6 +1252,7 @@ namespace Veldrid.Vk
                     var fence = vkSc.ImageAvailableFence;
                     vkWaitForFences(device, 1, ref fence, true, ulong.MaxValue);
                     vkResetFences(device, 1, ref fence);
+                    vkSc.InitializeCurrentImageIfNeeded();
                 }
             }
         }
