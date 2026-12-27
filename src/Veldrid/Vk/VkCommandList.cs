@@ -358,9 +358,12 @@ namespace Veldrid.Vk
 
             if (!sourceIsStaging && !destIsStaging)
             {
+                VkImageAspectFlags sourceAspect = getCopyImageAspect(srcVkTexture);
+                VkImageAspectFlags destinationAspect = getCopyImageAspect(dstVkTexture);
+
                 var srcSubresource = new VkImageSubresourceLayers
                 {
-                    aspectMask = VkImageAspectFlags.Color,
+                    aspectMask = sourceAspect,
                     layerCount = layerCount,
                     mipLevel = srcMipLevel,
                     baseArrayLayer = srcBaseArrayLayer
@@ -368,7 +371,7 @@ namespace Veldrid.Vk
 
                 var dstSubresource = new VkImageSubresourceLayers
                 {
-                    aspectMask = VkImageAspectFlags.Color,
+                    aspectMask = destinationAspect,
                     layerCount = layerCount,
                     mipLevel = dstMipLevel,
                     baseArrayLayer = dstBaseArrayLayer
@@ -635,6 +638,16 @@ namespace Veldrid.Vk
                     }
                 }
             }
+        }
+
+        private static VkImageAspectFlags getCopyImageAspect(VkTexture texture)
+        {
+            if ((texture.Usage & TextureUsage.DepthStencil) == 0)
+                return VkImageAspectFlags.Color;
+
+            return FormatHelpers.IsStencilFormat(texture.Format)
+                ? VkImageAspectFlags.Depth | VkImageAspectFlags.Stencil
+                : VkImageAspectFlags.Depth;
         }
 
         protected override void DrawIndirectCore(DeviceBuffer indirectBuffer, uint offset, uint drawCount, uint stride)
