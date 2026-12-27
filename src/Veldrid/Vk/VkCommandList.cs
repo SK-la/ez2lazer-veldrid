@@ -102,8 +102,6 @@ namespace Veldrid.Vk
 
             lock (stagingLock)
             {
-                foreach (var rrc in currentStagingInfo.Resources) rrc.Increment();
-
                 submittedStagingInfos.Add(cb, currentStagingInfo);
                 currentStagingInfo = null;
             }
@@ -271,9 +269,9 @@ namespace Veldrid.Vk
             ensureNoRenderPass();
 
             VkBuffer srcVkBuffer = Util.AssertSubtype<DeviceBuffer, VkBuffer>(source);
-            currentStagingInfo.Resources.Add(srcVkBuffer.RefCount);
+            addResourceRef(srcVkBuffer.RefCount);
             VkBuffer dstVkBuffer = Util.AssertSubtype<DeviceBuffer, VkBuffer>(destination);
-            currentStagingInfo.Resources.Add(dstVkBuffer.RefCount);
+            addResourceRef(dstVkBuffer.RefCount);
 
             VkBufferCopy region = new VkBufferCopy
             {
@@ -332,9 +330,9 @@ namespace Veldrid.Vk
                 width, height, depth, layerCount);
 
             VkTexture srcVkTexture = Util.AssertSubtype<Texture, VkTexture>(source);
-            currentStagingInfo.Resources.Add(srcVkTexture.RefCount);
+            addResourceRef(srcVkTexture.RefCount);
             VkTexture dstVkTexture = Util.AssertSubtype<Texture, VkTexture>(destination);
-            currentStagingInfo.Resources.Add(dstVkTexture.RefCount);
+            addResourceRef(dstVkTexture.RefCount);
         }
 
         internal static void CopyTextureCore_VkCommandBuffer(
@@ -654,7 +652,7 @@ namespace Veldrid.Vk
         {
             preDrawCommand();
             var vkBuffer = Util.AssertSubtype<DeviceBuffer, VkBuffer>(indirectBuffer);
-            currentStagingInfo.Resources.Add(vkBuffer.RefCount);
+            addResourceRef(vkBuffer.RefCount);
             vkCmdDrawIndirect(CommandBuffer, vkBuffer.DeviceBuffer, offset, drawCount, stride);
         }
 
@@ -662,7 +660,7 @@ namespace Veldrid.Vk
         {
             preDrawCommand();
             var vkBuffer = Util.AssertSubtype<DeviceBuffer, VkBuffer>(indirectBuffer);
-            currentStagingInfo.Resources.Add(vkBuffer.RefCount);
+            addResourceRef(vkBuffer.RefCount);
             vkCmdDrawIndexedIndirect(CommandBuffer, vkBuffer.DeviceBuffer, offset, drawCount, stride);
         }
 
@@ -671,7 +669,7 @@ namespace Veldrid.Vk
             preDispatchCommand();
 
             var vkBuffer = Util.AssertSubtype<DeviceBuffer, VkBuffer>(indirectBuffer);
-            currentStagingInfo.Resources.Add(vkBuffer.RefCount);
+            addResourceRef(vkBuffer.RefCount);
             vkCmdDispatchIndirect(CommandBuffer, vkBuffer.DeviceBuffer, offset);
         }
 
@@ -680,9 +678,9 @@ namespace Veldrid.Vk
             if (activeRenderPass != VkRenderPass.Null) endCurrentRenderPass();
 
             var vkSource = Util.AssertSubtype<Texture, VkTexture>(source);
-            currentStagingInfo.Resources.Add(vkSource.RefCount);
+            addResourceRef(vkSource.RefCount);
             var vkDestination = Util.AssertSubtype<Texture, VkTexture>(destination);
-            currentStagingInfo.Resources.Add(vkDestination.RefCount);
+            addResourceRef(vkDestination.RefCount);
             var aspectFlags = (source.Usage & TextureUsage.DepthStencil) == TextureUsage.DepthStencil
                 ? VkImageAspectFlags.Depth | VkImageAspectFlags.Stencil
                 : VkImageAspectFlags.Color;
@@ -730,9 +728,9 @@ namespace Veldrid.Vk
             Util.EnsureArrayMinimumSize(ref clearValues, clearValueCount + 1); // Leave an extra space for the depth value (tracked separately).
             Util.ClearArray(validColorClearValues);
             Util.EnsureArrayMinimumSize(ref validColorClearValues, clearValueCount);
-            currentStagingInfo.Resources.Add(vkFb.RefCount);
+            addResourceRef(vkFb.RefCount);
 
-            if (fb is VkSwapchainFramebuffer scFb) currentStagingInfo.Resources.Add(scFb.Swapchain.RefCount);
+            if (fb is VkSwapchainFramebuffer scFb) addResourceRef(scFb.Swapchain.RefCount);
         }
 
         protected override void SetGraphicsResourceSetCore(uint slot, ResourceSet rs, uint dynamicOffsetsCount, ref uint dynamicOffsets)
@@ -829,8 +827,8 @@ namespace Veldrid.Vk
                     }
 
                     // Increment ref count on first use of a set.
-                    currentStagingInfo.Resources.Add(vkSet.RefCount);
-                    for (int i = 0; i < vkSet.RefCounts.Count; i++) currentStagingInfo.Resources.Add(vkSet.RefCounts[i]);
+                    addResourceRef(vkSet.RefCount);
+                    for (int i = 0; i < vkSet.RefCounts.Count; i++) addResourceRef(vkSet.RefCounts[i]);
                 }
 
                 if (batchEnded)
@@ -1212,6 +1210,12 @@ namespace Veldrid.Vk
             }
         }
 
+        private void addResourceRef(ResourceRefCount resource)
+        {
+            if (currentStagingInfo.Resources.Add(resource))
+                resource.Increment();
+        }
+
         private protected override void ClearColorTargetCore(uint index, RgbaFloat clearColor)
         {
             var clearValue = new VkClearValue
@@ -1302,14 +1306,14 @@ namespace Veldrid.Vk
             var deviceBuffer = vkBuffer.DeviceBuffer;
             ulong offset64 = offset;
             vkCmdBindVertexBuffers(CommandBuffer, index, 1, ref deviceBuffer, ref offset64);
-            currentStagingInfo.Resources.Add(vkBuffer.RefCount);
+            addResourceRef(vkBuffer.RefCount);
         }
 
         private protected override void SetIndexBufferCore(DeviceBuffer buffer, IndexFormat format, uint offset)
         {
             var vkBuffer = Util.AssertSubtype<DeviceBuffer, VkBuffer>(buffer);
             vkCmdBindIndexBuffer(CommandBuffer, vkBuffer.DeviceBuffer, offset, VkFormats.VdToVkIndexFormat(format));
-            currentStagingInfo.Resources.Add(vkBuffer.RefCount);
+            addResourceRef(vkBuffer.RefCount);
         }
 
         private protected override void SetPipelineCore(Pipeline pipeline)
@@ -1333,14 +1337,14 @@ namespace Veldrid.Vk
                 currentComputePipeline = vkPipeline;
             }
 
-            currentStagingInfo.Resources.Add(vkPipeline.RefCount);
+            addResourceRef(vkPipeline.RefCount);
         }
 
         private protected override void GenerateMipmapsCore(Texture texture)
         {
             ensureNoRenderPass();
             var vkTex = Util.AssertSubtype<Texture, VkTexture>(texture);
-            currentStagingInfo.Resources.Add(vkTex.RefCount);
+            addResourceRef(vkTex.RefCount);
 
             uint layerCount = vkTex.ArrayLayers;
             if ((vkTex.Usage & TextureUsage.Cubemap) != 0) layerCount *= 6;
