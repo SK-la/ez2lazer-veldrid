@@ -32,6 +32,31 @@ namespace Veldrid.Vk
             return false;
         }
 
+        public static VkSubpassDependency CreateAttachmentSubpassDependency(bool hasDepthAttachment)
+        {
+            var sourceStages = VkPipelineStageFlags.ColorAttachmentOutput;
+            var sourceAccess = VkAccessFlags.None;
+            var destinationStages = VkPipelineStageFlags.ColorAttachmentOutput;
+            var destinationAccess = VkAccessFlags.ColorAttachmentRead | VkAccessFlags.ColorAttachmentWrite;
+
+            if (hasDepthAttachment)
+            {
+                sourceStages |= VkPipelineStageFlags.EarlyFragmentTests | VkPipelineStageFlags.LateFragmentTests;
+                sourceAccess |= VkAccessFlags.DepthStencilAttachmentRead | VkAccessFlags.DepthStencilAttachmentWrite;
+                destinationStages |= VkPipelineStageFlags.EarlyFragmentTests | VkPipelineStageFlags.LateFragmentTests;
+                destinationAccess |= VkAccessFlags.DepthStencilAttachmentRead | VkAccessFlags.DepthStencilAttachmentWrite;
+            }
+
+            return new VkSubpassDependency
+            {
+                srcSubpass = SubpassExternal,
+                srcStageMask = sourceStages,
+                srcAccessMask = sourceAccess,
+                dstStageMask = destinationStages,
+                dstAccessMask = destinationAccess
+            };
+        }
+
         public static string[] EnumerateInstanceLayers()
         {
             uint propCount = 0;
