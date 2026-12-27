@@ -274,19 +274,27 @@ namespace Veldrid.Vk
             vkCmdCopyBuffer(CommandBuffer, srcVkBuffer.DeviceBuffer, dstVkBuffer.DeviceBuffer, 1, ref region);
 
             bool needToProtectUniform = destination.Usage.HasFlag(BufferUsage.UniformBuffer);
+            var destinationStages = needToProtectUniform
+                ? VkPipelineStageFlags.VertexShader | VkPipelineStageFlags.ComputeShader |
+                  VkPipelineStageFlags.FragmentShader | VkPipelineStageFlags.GeometryShader |
+                  VkPipelineStageFlags.TessellationControlShader | VkPipelineStageFlags.TessellationEvaluationShader
+                : VkPipelineStageFlags.VertexInput;
+            var destinationAccess = needToProtectUniform ? VkAccessFlags.UniformRead : VkAccessFlags.VertexAttributeRead;
+
+            if (destination.Usage.HasFlag(BufferUsage.IndexBuffer))
+            {
+                destinationStages |= VkPipelineStageFlags.VertexInput;
+                destinationAccess |= VkAccessFlags.IndexRead;
+            }
 
             VkMemoryBarrier barrier;
             barrier.sType = VkStructureType.MemoryBarrier;
             barrier.srcAccessMask = VkAccessFlags.TransferWrite;
-            barrier.dstAccessMask = needToProtectUniform ? VkAccessFlags.UniformRead : VkAccessFlags.VertexAttributeRead;
+            barrier.dstAccessMask = destinationAccess;
             barrier.pNext = null;
             vkCmdPipelineBarrier(
                 CommandBuffer,
-                VkPipelineStageFlags.Transfer, needToProtectUniform
-                    ? VkPipelineStageFlags.VertexShader | VkPipelineStageFlags.ComputeShader |
-                      VkPipelineStageFlags.FragmentShader | VkPipelineStageFlags.GeometryShader |
-                      VkPipelineStageFlags.TessellationControlShader | VkPipelineStageFlags.TessellationEvaluationShader
-                    : VkPipelineStageFlags.VertexInput,
+                VkPipelineStageFlags.Transfer, destinationStages,
                 VkDependencyFlags.None,
                 1, ref barrier,
                 0, null,
