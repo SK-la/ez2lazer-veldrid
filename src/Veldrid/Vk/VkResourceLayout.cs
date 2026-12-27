@@ -1,6 +1,6 @@
 ﻿using Vulkan;
-using static Vulkan.VulkanNative;
 using static Veldrid.Vk.VulkanUtil;
+using static Vulkan.VulkanNative;
 
 namespace Veldrid.Vk
 {
@@ -8,6 +8,7 @@ namespace Veldrid.Vk
     {
         public VkDescriptorSetLayout DescriptorSetLayout => dsl;
         public VkDescriptorType[] DescriptorTypes { get; }
+        public ResourceKind[] ResourceKinds { get; }
 
         public DescriptorResourceCounts DescriptorResourceCounts { get; }
         public new int DynamicBufferCount { get; }
@@ -36,6 +37,7 @@ namespace Veldrid.Vk
             var dslCi = VkDescriptorSetLayoutCreateInfo.New();
             var elements = description.Elements;
             DescriptorTypes = new VkDescriptorType[elements.Length];
+            ResourceKinds = new ResourceKind[elements.Length];
             var bindings = stackalloc VkDescriptorSetLayoutBinding[elements.Length];
 
             uint uniformBufferCount = 0;
@@ -56,6 +58,7 @@ namespace Veldrid.Vk
                 if ((elements[i].Options & ResourceLayoutElementOptions.DynamicBinding) != 0) DynamicBufferCount += 1;
 
                 DescriptorTypes[i] = descriptorType;
+                ResourceKinds[i] = elements[i].Kind;
 
                 switch (descriptorType)
                 {

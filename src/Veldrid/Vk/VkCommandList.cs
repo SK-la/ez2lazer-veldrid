@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
 using Vulkan;
-using static Vulkan.VulkanNative;
 using static Veldrid.Vk.VulkanUtil;
 using static Vulkan.RawConstants;
+using static Vulkan.VulkanNative;
 
 namespace Veldrid.Vk
 {
@@ -30,6 +30,12 @@ namespace Veldrid.Vk
 
         private readonly VkGraphicsDevice gd;
         private readonly List<VkTexture> preDrawSampledImages = new List<VkTexture>();
+        private readonly Dictionary<VkBuffer, VkAccessFlags> computeStorageBufferAccesses = new Dictionary<VkBuffer, VkAccessFlags>();
+        private readonly Dictionary<VkBuffer, VkAccessFlags> currentComputeStorageBufferAccesses = new Dictionary<VkBuffer, VkAccessFlags>();
+        private readonly List<VkBuffer> computeStorageBufferDependencies = new List<VkBuffer>();
+        private readonly List<VkAccessFlags> computeStorageBufferSourceAccesses = new List<VkAccessFlags>();
+        private readonly List<VkAccessFlags> computeStorageBufferDestinationAccesses = new List<VkAccessFlags>();
+        private VkBufferMemoryBarrier[] computeStorageBufferBarriers = Array.Empty<VkBufferMemoryBarrier>();
 
         private readonly object commandBufferListLock = new object();
         private readonly Queue<VkCommandBuffer> availableCommandBuffers = new Queue<VkCommandBuffer>();
@@ -172,6 +178,11 @@ namespace Veldrid.Vk
 
             currentComputePipeline = null;
             clearSets(currentComputeResourceSets);
+            computeStorageBufferAccesses.Clear();
+            currentComputeStorageBufferAccesses.Clear();
+            computeStorageBufferDependencies.Clear();
+            computeStorageBufferSourceAccesses.Clear();
+            computeStorageBufferDestinationAccesses.Clear();
         }
 
         public override void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ)
@@ -844,6 +855,7 @@ namespace Veldrid.Vk
         private void preDispatchCommand()
         {
             ensureNoRenderPass();
+            synchronizeComputeStorageBuffers();
 
             for (uint currentSlot = 0; currentSlot < currentComputePipeline.ResourceSetCount; currentSlot++)
             {
@@ -866,6 +878,88 @@ namespace Veldrid.Vk
                 currentComputePipeline.ResourceSetCount,
                 VkPipelineBindPoint.Compute,
                 currentComputePipeline.PipelineLayout);
+        }
+
+        private void synchronizeComputeStorageBuffers()
+        {
+            var currentAccesses = currentComputeStorageBufferAccesses;
+            currentAccesses.Clear();
+
+            for (uint currentSlot = 0; currentSlot < currentComputePipeline.ResourceSetCount; currentSlot++)
+            {
+                var vkSet = Util.AssertSubtype<ResourceSet, VkResourceSet>(currentComputeResourceSets[currentSlot].Set);
+
+                foreach (var storageBufferAccess in vkSet.StorageBufferAccesses)
+                {
+                    if (storageBufferAccess.Readable)
+                        addStorageBufferAccess(currentAccesses, storageBufferAccess.Buffer, VkAccessFlags.ShaderRead);
+
+                    if (storageBufferAccess.Writable)
+                        addStorageBufferAccess(currentAccesses, storageBufferAccess.Buffer, VkAccessFlags.ShaderWrite);
+                }
+            }
+
+            var dependencyBuffers = computeStorageBufferDependencies;
+            var sourceAccesses = computeStorageBufferSourceAccesses;
+            var destinationAccesses = computeStorageBufferDestinationAccesses;
+            dependencyBuffers.Clear();
+            sourceAccesses.Clear();
+            destinationAccesses.Clear();
+
+            foreach (var currentAccess in currentAccesses)
+            {
+                if (!computeStorageBufferAccesses.TryGetValue(currentAccess.Key, out var previousAccess)) continue;
+
+                bool hasWriteAccess = (previousAccess & VkAccessFlags.ShaderWrite) != 0 || (currentAccess.Value & VkAccessFlags.ShaderWrite) != 0;
+                if (!hasWriteAccess) continue;
+
+                dependencyBuffers.Add(currentAccess.Key);
+                sourceAccesses.Add(previousAccess);
+                destinationAccesses.Add(currentAccess.Value);
+            }
+
+            if (dependencyBuffers.Count > 0)
+            {
+                if (computeStorageBufferBarriers.Length < dependencyBuffers.Count)
+                    Array.Resize(ref computeStorageBufferBarriers, dependencyBuffers.Count);
+
+                for (int i = 0; i < dependencyBuffers.Count; i++)
+                {
+                    var barrier = VkBufferMemoryBarrier.New();
+                    barrier.srcAccessMask = sourceAccesses[i];
+                    barrier.dstAccessMask = destinationAccesses[i];
+                    barrier.srcQueueFamilyIndex = QueueFamilyIgnored;
+                    barrier.dstQueueFamilyIndex = QueueFamilyIgnored;
+                    barrier.buffer = dependencyBuffers[i].DeviceBuffer;
+                    barrier.offset = 0;
+                    barrier.size = dependencyBuffers[i].SizeInBytes;
+                    computeStorageBufferBarriers[i] = barrier;
+                }
+
+                fixed (VkBufferMemoryBarrier* barriers = computeStorageBufferBarriers)
+                {
+                    vkCmdPipelineBarrier(
+                        CommandBuffer,
+                        VkPipelineStageFlags.ComputeShader,
+                        VkPipelineStageFlags.ComputeShader,
+                        VkDependencyFlags.None,
+                        0,
+                        null,
+                        (uint)dependencyBuffers.Count,
+                        barriers,
+                        0,
+                        null);
+                }
+            }
+
+            foreach (var currentAccess in currentAccesses)
+                computeStorageBufferAccesses[currentAccess.Key] = currentAccess.Value;
+        }
+
+        private static void addStorageBufferAccess(Dictionary<VkBuffer, VkAccessFlags> accesses, VkBuffer buffer, VkAccessFlags access)
+        {
+            accesses.TryGetValue(buffer, out var currentAccess);
+            accesses[buffer] = currentAccess | access;
         }
 
         private void ensureRenderPassActive()

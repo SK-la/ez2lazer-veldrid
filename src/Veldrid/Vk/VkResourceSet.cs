@@ -4,12 +4,28 @@ using static Vulkan.VulkanNative;
 
 namespace Veldrid.Vk
 {
+    internal readonly struct VkStorageBufferAccess
+    {
+        public VkBuffer Buffer { get; }
+        public bool Readable { get; }
+        public bool Writable { get; }
+
+        public VkStorageBufferAccess(VkBuffer buffer, bool readable, bool writable)
+        {
+            Buffer = buffer;
+            Readable = readable;
+            Writable = writable;
+        }
+    }
+
     internal unsafe class VkResourceSet : ResourceSet
     {
         public VkDescriptorSet DescriptorSet => descriptorAllocationToken.Set;
         public List<VkTexture> SampledTextures { get; } = new List<VkTexture>();
 
         public List<VkTexture> StorageTextures { get; } = new List<VkTexture>();
+
+        public List<VkStorageBufferAccess> StorageBufferAccesses { get; } = new List<VkStorageBufferAccess>();
 
         public ResourceRefCount RefCount { get; }
         public List<ResourceRefCount> RefCounts { get; } = new List<ResourceRefCount>();
@@ -70,6 +86,11 @@ namespace Veldrid.Vk
                     bufferInfos[i].range = range.SizeInBytes;
                     descriptorWrites[i].pBufferInfo = &bufferInfos[i];
                     RefCounts.Add(rangedVkBuffer.RefCount);
+
+                    if (vkLayout.ResourceKinds[i] == ResourceKind.StructuredBufferReadOnly)
+                        StorageBufferAccesses.Add(new VkStorageBufferAccess(rangedVkBuffer, readable: true, writable: false));
+                    else if (vkLayout.ResourceKinds[i] == ResourceKind.StructuredBufferReadWrite)
+                        StorageBufferAccesses.Add(new VkStorageBufferAccess(rangedVkBuffer, readable: true, writable: true));
                 }
                 else if (type == VkDescriptorType.SampledImage)
                 {
