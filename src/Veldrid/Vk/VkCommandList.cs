@@ -827,6 +827,7 @@ namespace Veldrid.Vk
 
                     currentBatchCount = 0;
                     currentBatchFirstSet = currentSlot + 1;
+                    currentBatchDynamicOffsetCount = 0;
                 }
             }
         }
