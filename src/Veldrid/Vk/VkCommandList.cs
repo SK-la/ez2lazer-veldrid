@@ -217,7 +217,21 @@ namespace Veldrid.Vk
         {
             if (index == 0 || gd.Features.MultipleViewports)
             {
-                var scissor = new VkRect2D((int)x, (int)y, (int)width, (int)height);
+                long maxWidth = currentFramebuffer == null ? int.MaxValue : Math.Min(currentFramebuffer.RenderableWidth, int.MaxValue);
+                long maxHeight = currentFramebuffer == null ? int.MaxValue : Math.Min(currentFramebuffer.RenderableHeight, int.MaxValue);
+                long left = unchecked((int)x);
+                long top = unchecked((int)y);
+                long right = left + (long)width;
+                long bottom = top + (long)height;
+                long clippedLeft = Math.Min(maxWidth, Math.Max(0L, left));
+                long clippedTop = Math.Min(maxHeight, Math.Max(0L, top));
+                long clippedRight = Math.Min(maxWidth, Math.Max(0L, right));
+                long clippedBottom = Math.Min(maxHeight, Math.Max(0L, bottom));
+                var scissor = new VkRect2D(
+                    (int)clippedLeft,
+                    (int)clippedTop,
+                    (int)Math.Max(0L, clippedRight - clippedLeft),
+                    (int)Math.Max(0L, clippedBottom - clippedTop));
 
                 if (scissorRects[index] != scissor)
                 {
